@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VoiceSage - AI Study Tutor</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #1e3c72, #2a5298);
+            color: #ffffff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            overflow: hidden;
+        }
+
+        .container {
+            text-align: center;
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            padding: 2rem;
+            border-radius: 20px;
+            box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.37);
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            max-width: 500px;
+            width: 90%;
+        }
+
+        h1 {
+            font-size: 2.5rem;
+            margin-bottom: 0.5rem;
+        }
+
+        p.subtitle {
+            font-size: 1.1rem;
+            margin-bottom: 2rem;
+            opacity: 0.8;
+        }
+
+        .mic-button {
+            background-color: #ff4757;
+            border: none;
+            border-radius: 50%;
+            width: 80px;
+            height: 80px;
+            font-size: 2rem;
+            color: white;
+            cursor: pointer;
+            transition: transform 0.2s, background-color 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto 2rem;
+            box-shadow: 0 4px 15px rgba(255, 71, 87, 0.4);
+        }
+
+        .mic-button:hover {
+            transform: scale(1.05);
+            background-color: #ff6b81;
+        }
+
+        .mic-button.recording {
+            animation: pulse 1.5s infinite;
+            background-color: #ff6b81;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(255, 71, 87, 0.7); }
+            70% { transform: scale(1.1); box-shadow: 0 0 0 20px rgba(255, 71, 87, 0); }
+            100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(255, 71, 87, 0); }
+        }
+
+        #status {
+            font-weight: bold;
+            margin-bottom: 1rem;
+            min-height: 1.5rem;
+        }
+
+        .qa-box {
+            background: rgba(0, 0, 0, 0.2);
+            padding: 1.5rem;
+            border-radius: 10px;
+            text-align: left;
+            margin-top: 1.5rem;
+            display: none;
+        }
+
+        .question {
+            font-style: italic;
+            color: #bdc3c7;
+            margin-bottom: 0.5rem;
+        }
+
+        .answer {
+            font-size: 1.1rem;
+            line-height: 1.5;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>🎙️ VoiceSage</h1>
+        <p class="subtitle">Your AI Voice Study Companion</p>
+
+        <button id="micBtn" class="mic-button">🎤</button>
+        <div id="status">Click microphone to speak</div>
+
+        <div id="qaBox" class="qa-box">
+            <div class="question" id="questionText"></div>
+            <div class="answer" id="answerText"></div>
+        </div>
+    </div>
+
+    <script>
+        const micBtn = document.getElementById('micBtn');
+        const status = document.getElementById('status');
+        const qaBox = document.getElementById('qaBox');
+        const questionText = document.getElementById('questionText');
+        const answerText = document.getElementById('answerText');
+        
+        let mediaRecorder;
+        let audioChunks = [];
+        let isRecording = false;
+
+        micBtn.addEventListener('click', async () => {
+            if (!isRecording) {
+                // Start Recording
+                try {
+                    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                    mediaRecorder = new MediaRecorder(stream);
+                    
+                    mediaRecorder.ondataavailable = event => {
+                        audioChunks.push(event.data);
+                    };
+
+                    mediaRecorder.onstop = async () => {
+                        const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
+                        audioChunks = [];
+                        sendAudioToBackend(audioBlob);
+                    };
+
+                    mediaRecorder.start();
+                    isRecording = true;
+                    micBtn.classList.add('recording');
+                    micBtn.textContent = '⏹️';
+                    status.textContent = "Listening... Click to stop.";
+                } catch (err) {
+                    console.error("Error accessing microphone:", err);
+                    status.textContent = "Error: Could not access microphone.";
+                }
+            } else {
+                // Stop Recording
+                mediaRecorder.stop();
+                isRecording = false;
+                micBtn.classList.remove('recording');
+                micBtn.textContent = '🎤';
+                status.textContent = "Processing...";
+                
+                // Stop all tracks to release mic
+                mediaRecorder.stream.getTracks().forEach(track => track.stop());
+            }
+        });
+
+        async function sendAudioToBackend(blob) {
+            const formData = new FormData();
+            formData.append("audio", blob, "recording.webm");
+
+            try {
+                const response = await fetch("http://localhost:8000/ask", {
+                    method: "POST",
+                    body: formData
+                });
+
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+
+                const question = response.headers.get("X-Question");
+                const answer = response.headers.get("X-Answer");
+                
+                // Display Q&A
+                questionText.textContent = `You: "${question}"`;
+                // Decode headers if needed, but for English usually fine.
+                // Note: Headers might be encoded (Latin-1 by default in HTTP)
+                // If special chars issue, backend should URL-encode and frontend decode.
+                answerText.textContent = `VoiceSage: ${answer}`;
+                qaBox.style.display = 'block';
+                status.textContent = "Ready";
+
+                // Play Audio Response
+                const audioBlob = await response.blob();
+                const audioUrl = URL.createObjectURL(audioBlob);
+                const audio = new Audio(audioUrl);
+                audio.play();
+
+            } catch (error) {
+                console.error("Error:", error);
+                status.textContent = "Error communicating with server.";
+            }
+        }
+    </script>
+</body>
+</html>

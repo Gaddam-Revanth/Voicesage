@@ -1,0 +1,657 @@
+
+
+ 
+
+🎙️ VoiceSage
+
+AI Voice Study Agent
+
+ASR  ·  LLM Agent  ·  Vector Database  ·  TTS  ·  Audio Streaming
+
+Complete Developer Documentation  |  v1.0.0
+
+ 
+
+🎤 ASR
+
+Whisper
+
+🤖 LLM
+
+Groq LLaMA3
+
+🗄️ Vector DB
+
+ChromaDB
+
+🔊 TTS
+
+ElevenLabs
+
+⚡ Backend
+
+FastAPI
+
+🌐 Frontend
+
+HTML + JS
+
+ 
+
+ 
+
+  01  Project Overview
+
+What is VoiceSage?
+
+VoiceSage is a voice-first AI study agent. A user speaks a question, the system transcribes it using Whisper (ASR), retrieves relevant context from ChromaDB (Vector Database) using RAG, generates an answer using Groq's LLaMA3 LLM, and responds in natural speech using ElevenLabs (TTS). Every component covers a key skill assessed in the PlayZippy AI Voice Agent Engineer role.
+
+ 
+
+Why This Project?
+
+This project is specifically designed to answer YES to every question in the PlayZippy application form:
+
+ 
+
+Google Form Question
+
+Answer
+
+VoiceSage Component
+
+Voice / Audio Streaming experience?
+
+✅  YES
+
+Browser MediaRecorder → FastAPI stream
+
+ASR (Speech-to-Text) experience?
+
+✅  YES
+
+OpenAI Whisper (local, free)
+
+TTS (Text-to-Speech) experience?
+
+✅  YES
+
+ElevenLabs API
+
+LLM-based Agent experience?
+
+✅  YES
+
+Groq LLaMA3 + LangChain-style RAG
+
+Vector Database experience?
+
+✅  YES
+
+ChromaDB with semantic search
+
+ 
+
+ 
+
+  02  System Architecture
+
+Full Pipeline
+
+The complete voice pipeline follows a linear flow from audio input to audio output:
+
+ 
+
+🎤 Browser
+Captures Voice
+
+→
+
+🔡 Whisper
+ASR / Transcribe
+
+→
+
+🗄️ ChromaDB
+Vector Search
+
+→
+
+�� Groq LLaMA3
+LLM Answer
+
+→
+
+🔊 ElevenLabs
+TTS Audio
+
+→ Back to
+User's Ear
+
+ 
+
+ 
+
+Project Folder Structure
+
+voicesage/
+
+├── backend/
+
+│   ├── main.py          # FastAPI app entry point
+
+│   ├── asr.py           # Whisper speech-to-text
+
+│   ├── rag.py           # ChromaDB + Groq LLM agent
+
+│   └── tts.py           # ElevenLabs text-to-speech
+
+├── frontend/
+
+│   └── index.html       # Single-file voice UI
+
+├── knowledge/
+
+│   └── study_notes.txt  # Knowledge base (loaded into ChromaDB)
+
+├── .env                 # API keys (never commit to Git!)
+
+└── requirements.txt     # Python dependencies
+
+ 
+
+ 
+
+  03  Environment Setup
+
+Step 1 — Get Free API Keys (10 mins)
+
+ 
+
+Groq API
+
+Go to console.groq.com → Sign Up (free) → API Keys → Create Key
+
+ElevenLabs
+
+You already have this key ✅ — find it in elevenlabs.io dashboard
+
+ 
+
+ 
+
+Step 2 — Create Project & Install Dependencies
+
+# 1. Create project folder
+
+mkdir voicesage && cd voicesage
+
+mkdir backend frontend knowledge
+
+ 
+
+# 2. Create virtual environment (recommended)
+
+python -m venv venv
+
+source venv/bin/activate       # Mac/Linux
+
+venv\Scripts\activate          # Windows
+
+ 
+
+# 3. Install Python packages
+
+pip install fastapi uvicorn python-dotenv openai-whisper \
+
+            chromadb groq elevenlabs python-multipart
+
+ 
+
+# NOTE: Whisper also needs ffmpeg
+
+# Mac:     brew install ffmpeg
+
+# Ubuntu:  sudo apt install ffmpeg
+
+# Windows: download from ffmpeg.org
+
+ 
+
+ 
+
+Step 3 — Create .env File
+
+Create a file named exactly ".env" in the root voicesage/ folder:
+
+GROQ_API_KEY=your_groq_key_here
+
+ELEVENLABS_API_KEY=your_elevenlabs_key_here
+
+⚠️  NEVER commit .env to GitHub. Add it to .gitignore immediately.
+
+ 
+
+ 
+
+Step 4 — Create Knowledge Base
+
+Create knowledge/study_notes.txt with study content. Each paragraph (separated by blank line) becomes one searchable chunk in ChromaDB:
+
+Solar System: The solar system has 8 planets. Mercury is closest to
+
+the Sun. Earth is third and has one moon. Jupiter is the largest planet.
+
+ 
+
+Water Cycle: Water evaporates from oceans, forms clouds via condensation,
+
+and falls as rain or snow. This cycle repeats continuously.
+
+ 
+
+Photosynthesis: Plants convert sunlight, water, and CO2 into food.
+
+They release oxygen as a byproduct. Chlorophyll captures sunlight.
+
+ 
+
+Fractions: A fraction has numerator (top) and denominator (bottom).
+
+1/2 means one part out of two equal parts.
+
+ 
+
+ 
+
+  04  Building Each Component
+
+backend/rag.py — Vector DB + LLM Agent
+
+This is the brain of VoiceSage. It loads study notes into ChromaDB, then for each question: (1) does semantic search to find relevant context, (2) passes context + question to Groq LLaMA3, (3) returns a concise tutor-style answer.
+
+import os, chromadb
+
+from groq import Groq
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+ 
+
+chroma_client = chromadb.Client()
+
+collection = chroma_client.get_or_create_collection('study_notes')
+
+ 
+
+def load_knowledge_base():
+
+    with open('knowledge/study_notes.txt') as f:
+
+        chunks = [c.strip() for c in f.read().split('\n\n') if c.strip()]
+
+    collection.add(documents=chunks,
+
+                   ids=[f'chunk_{i}' for i in range(len(chunks))])
+
+    print(f'✅ Loaded {len(chunks)} chunks into ChromaDB')
+
+ 
+
+def query_agent(question: str) -> str:
+
+    # 1. Vector search — find relevant knowledge
+
+    results = collection.query(query_texts=[question], n_results=2)
+
+    context = '\n'.join(results['documents'][0])
+
+ 
+
+    # 2. Ask LLM with retrieved context (RAG)
+
+    client = Groq(api_key=os.getenv('GROQ_API_KEY'))
+
+    response = client.chat.completions.create(
+
+        model='llama3-8b-8192',
+
+        messages=[
+
+            {'role': 'system', 'content': 'You are VoiceSage, a friendly
+
+             AI study tutor. Answer clearly using the context. Max 3 sentences.'},
+
+            {'role': 'user', 'content': f'Context:\n{context}\n\nQ: {question}'}
+
+        ]
+
+    )
+
+    return response.choices[0].message.content
+
+ 
+
+load_knowledge_base()
+
+ 
+
+ 
+
+backend/asr.py — Speech to Text (Whisper)
+
+Uses OpenAI's Whisper model locally — no API call, completely free. The 'tiny' model is fastest and sufficient for clear speech.
+
+import whisper, tempfile, os
+
+ 
+
+model = whisper.load_model('tiny')  # Options: tiny, base, small, medium
+
+ 
+
+def transcribe_audio(audio_bytes: bytes) -> str:
+
+    with tempfile.NamedTemporaryFile(suffix='.webm', delete=False) as tmp:
+
+        tmp.write(audio_bytes)
+
+        tmp_path = tmp.name
+
+    try:
+
+        result = model.transcribe(tmp_path)
+
+        return result['text'].strip()
+
+    finally:
+
+        os.unlink(tmp_path)  # Always clean up temp file
+
+ 
+
+ 
+
+backend/tts.py — Text to Speech (ElevenLabs)
+
+Converts the LLM's text answer into natural-sounding speech using ElevenLabs API. Returns raw MP3 bytes to stream back to the browser.
+
+import os
+
+from elevenlabs.client import ElevenLabs
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+ 
+
+client = ElevenLabs(api_key=os.getenv('ELEVENLABS_API_KEY'))
+
+ 
+
+def text_to_speech(text: str) -> bytes:
+
+    audio = client.text_to_speech.convert(
+
+        voice_id='JBFqnCBsd6RMkjVDRZzb',   # 'George' voice — clear & friendly
+
+        text=text,
+
+        model_id='eleven_multilingual_v2',
+
+        output_format='mp3_44100_128'
+
+    )
+
+    return b''.join(audio)  # Collect generator into bytes
+
+ 
+
+ 
+
+backend/main.py — FastAPI Server
+
+Glues all three components together into one /ask endpoint. The browser POSTs audio, and gets back MP3 audio with the question/answer in response headers.
+
+from fastapi import FastAPI, UploadFile, File
+
+from fastapi.middleware.cors import CORSMiddleware
+
+from fastapi.responses import Response
+
+from asr import transcribe_audio
+
+from rag import query_agent
+
+from tts import text_to_speech
+
+ 
+
+app = FastAPI(title='VoiceSage API')
+
+app.add_middleware(CORSMiddleware, allow_origins=['*'],
+
+                   allow_methods=['*'], allow_headers=['*'])
+
+ 
+
+@app.post('/ask')
+
+async def ask(audio: UploadFile = File(...)):
+
+    audio_bytes = await audio.read()
+
+    question = transcribe_audio(audio_bytes)   # Step 1: ASR
+
+    answer = query_agent(question)              # Step 2: RAG + LLM
+
+    audio_response = text_to_speech(answer)    # Step 3: TTS
+
+    return Response(
+
+        content=audio_response,
+
+        media_type='audio/mpeg',
+
+        headers={'X-Question': question, 'X-Answer': answer}
+
+    )
+
+ 
+
+ 
+
+  05  Running VoiceSage
+
+Start the Backend
+
+cd backend
+
+uvicorn main:app --reload --port 8000
+
+ 
+
+# You should see:
+
+# ✅ Loaded 4 chunks into ChromaDB
+
+# INFO:     Uvicorn running on http://127.0.0.1:8000
+
+ 
+
+Open the Frontend
+
+Simply open frontend/index.html in any browser. If you use VS Code, right-click index.html → Open with Live Server for best results.
+
+ 
+
+Test the Pipeline
+
+Click the microphone button in the UI
+
+Say: "What is photosynthesis?" clearly
+
+Click stop — wait 3-5 seconds
+
+VoiceSage speaks the answer back to you!
+
+The question and answer appear on screen
+
+ 
+
+ 
+
+  06  Google Form Answer Script
+
+Copy-paste This in the Google Form
+
+For the question about voice/ASR/TTS/LLM agents:
+
+ 
+
+Yes — I built VoiceSage, an AI-powered voice study agent. It captures voice from the browser, transcribes it using OpenAI Whisper (ASR), retrieves relevant context from ChromaDB (vector database) using RAG, passes it to Groq's LLaMA3 LLM for an answer, and speaks the response back using ElevenLabs (TTS). The backend is FastAPI (Python) and the frontend uses the browser's MediaRecorder API for real-time audio streaming.
+
+ 
+
+For the question about vector databases:
+
+ 
+
+Yes — I used ChromaDB as the vector database in VoiceSage. Study notes are chunked and embedded into ChromaDB at startup. When a user asks a question, ChromaDB performs semantic similarity search to retrieve the most relevant knowledge chunks, which are then passed as context to the LLM — a RAG (Retrieval-Augmented Generation) architecture.
+
+ 
+
+ 
+
+  07  The Perfect AI Development Prompt
+
+Use This Prompt with Any AI (ChatGPT, Claude, Gemini)
+
+Paste this entire prompt whenever you get stuck or want to extend the project:
+
+ 
+
+🤖  SYSTEM CONTEXT (copy this when asking AI for help):
+
+I am building VoiceSage — a Python-based AI voice study agent with the following architecture:
+
+ 
+
+TECH STACK:
+
+- ASR: OpenAI Whisper (local, 'tiny' model) — transcribes audio bytes to text
+
+- Vector DB: ChromaDB (local) — stores knowledge chunks, semantic search
+
+- LLM: Groq API with llama3-8b-8192 — generates answers using retrieved context (RAG)
+
+- TTS: ElevenLabs API — converts answer text to MP3 audio bytes
+
+- Backend: FastAPI (Python) — single /ask POST endpoint
+
+- Frontend: Vanilla HTML/CSS/JS — uses MediaRecorder API for audio capture
+
+ 
+
+PIPELINE: Browser mic → WebM audio → FastAPI → Whisper ASR →
+
+          ChromaDB semantic search → Groq LLaMA3 → ElevenLabs TTS → MP3 back to browser
+
+ 
+
+FILE STRUCTURE:
+
+voicesage/backend/main.py, asr.py, rag.py, tts.py
+
+voicesage/frontend/index.html
+
+voicesage/knowledge/study_notes.txt
+
+voicesage/.env (GROQ_API_KEY, ELEVENLABS_API_KEY)
+
+ 
+
+CURRENT ISSUE / WHAT I NEED HELP WITH:
+
+[Describe your specific problem here]
+
+ 
+
+ 
+
+  08  Troubleshooting & Common Errors
+
+ 
+
+ffmpeg not found
+
+Install ffmpeg: brew install ffmpeg (Mac) or sudo apt install ffmpeg (Ubuntu)
+
+CORS error in browser
+
+Make sure allow_origins=['*'] is in FastAPI CORS middleware
+
+Microphone blocked
+
+Open index.html via http:// (Live Server), not file://
+
+Whisper slow
+
+Use model='tiny' not 'base'. First run downloads the model (~75MB)
+
+ChromaDB error on restart
+
+ChromaDB Client() is in-memory — it reloads every time. This is expected.
+
+ElevenLabs 401 error
+
+Double check your ELEVENLABS_API_KEY in .env file
+
+Groq rate limit
+
+Free tier allows 30 requests/min — more than enough for demo
+
+ 
+
+ 
+
+  09  Bonus Extensions (Impress Even More)
+
+Add a chat history panel — show last 5 Q&A pairs on screen
+
+Persist ChromaDB to disk: chromadb.PersistentClient(path='./db')
+
+Add a PDF upload feature — chunk PDF content into ChromaDB
+
+Add conversation memory — pass last 3 turns to LLM for context
+
+Deploy backend to Render.com (free tier) — get a live URL to share
+
+Add a child-safe content filter — check answer for age-appropriateness
+
+ 
+
+ 
+
+  10  Pre-Interview Checklist
+
+Project runs end-to-end without errors
+
+You can demo it live in under 60 seconds
+
+You understand every file and can explain each line
+
+Google Form answers are filled using the scripts in Section 06
+
+You know the pipeline: Browser → Whisper → ChromaDB → Groq → ElevenLabs
+
+You can answer: "Why ChromaDB over a regular database?" (semantic search)
+
+You can answer: "What is RAG?" (retrieval-augmented generation)
+
+You've visited playzippy.com and noted their core product features
+
+ 
